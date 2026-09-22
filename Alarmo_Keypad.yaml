@@ -1,36 +1,32 @@
-#https://community.home-assistant.io/t/zigbee2mqtt-control-alarmo-via-keypad/420016/1
+# https://community.home-assistant.io/t/zigbee2mqtt-control-alarmo-via-keypad/420016/1
 
 blueprint:
-  name: Alarmo Keypad Sync MOD by array81
+  name: Alarmo Keypad Sync MOD by array81 (Optimized & Bugfix v2)
   description: |-
     # 📱 Alarmo Keypad Sync
-    **Version: 1.1**
+    **Version: 1.4 (Fixed Entry Delay & Multi-Area)**
     
     Blueprint based on code found on the Home Assistant forum: [Click Here](https://community.home-assistant.io/t/zigbee2mqtt-control-alarmo-via-keypad/420016/1)
     
-    **The Features:**
-      - Code optimized to work properly with the Xfinity XHK1-UE keypad:
-        1. All modes are supported (disarm, home, away and night);
-        2. The LEDs work properly;
-      - Added the ability to receive notifications on mobile devices in case of an error.
+    **Features & Fixes:**
+      - Optimized for Xfinity XHK1-UE and similar Zigbee keypads;
+      - Instant trigger for entry/exit delay states on all keypads;
+      - Filtered events by `entity_id` to prevent multi-beeping on Master + Multi-Area Alarmo setups;
+      - Modernized syntax (`action:` instead of `service:`, updated notifications).
       
-      
-      Credits: [neliss](https://community.home-assistant.io/u/neliss) and [jsdphilly](https://community.home-assistant.io/u/jsdphilly)
+    Credits: [neliss](https://community.home-assistant.io/u/neliss) and [jsdphilly](https://community.home-assistant.io/u/jsdphilly)
   domain: automation
   input:
     state_topic:
       name: MQTT State Topic of your Zigbee2MQTT Keypad
-      description: 'The State Topic is composed of your Zigbee2MQTT base_topic (see
-        your Z2M Addon Configuration) and the Friendly Name of your keypad in Z2M.
-        Example: zigbee2mqtt/Keypad'
+      description: 'The State Topic is composed of your Zigbee2MQTT base_topic (see your Z2M Addon Configuration) and the Friendly Name of your keypad in Z2M. Example: zigbee2mqtt/Keypad'
       selector:
         text:
           multiline: false
           multiple: false
     set_topic:
       name: MQTT Set Topic of your Zigbee2MQTT Keypad
-      description: 'This is the same as your State Topic, with the addition of /set.
-        Example: zigbee2mqtt/Keypad/set'
+      description: 'This is the same as your State Topic, with the addition of /set. Example: zigbee2mqtt/Keypad/set'
       selector:
         text:
           multiline: false
@@ -61,11 +57,14 @@ blueprint:
         text:
           multiline: false
           multiple: false
-  source_url: https://raw.githubusercontent.com/array81/alarmo-keypad/06dc3d252a770970544713846eefe0ec31d4cc87/Alarmo_Keypad.yaml
+  source_url: https://raw.githubusercontent.com/array81/alarmo-keypad/main/Alarmo_Keypad.yaml
+
 variables:
   alarmo_entity_id: !input entity
+
 trace:
   stored_traces: 30
+
 trigger:
 - platform: state
   entity_id: !input entity
@@ -104,247 +103,329 @@ trigger:
 - platform: event
   event_type: alarmo_command_success
   id: event_command_success
+
 condition: []
+
 action:
 - choose:
   - conditions:
     - condition: trigger
       id: to_state_disarmed
     sequence:
-    - service: mqtt.publish
-      data_template:
+    - action: mqtt.publish
+      data:
         topic: !input set_topic
         payload: "{\n  \"arm_mode\": \n  {\n    \"mode\": \"disarm\"\n  }\n}"
+
   - conditions:
     - condition: trigger
       id: to_state_armed_home
     sequence:
-    - service: mqtt.publish
-      data_template:
+    - action: mqtt.publish
+      data:
         topic: !input set_topic
         payload: "{\n  \"arm_mode\": \n  {\n    \"mode\": \"arm_day_zones\"\n  }\n}"
+
   - conditions:
     - condition: trigger
       id: to_state_armed_night
     sequence:
-    - service: mqtt.publish
-      data_template:
+    - action: mqtt.publish
+      data:
         topic: !input set_topic
         payload: "{\n  \"arm_mode\": \n  {\n    \"mode\": \"arm_night_zones\"\n  }\n}"
+
   - conditions:
     - condition: trigger
       id: to_state_armed_away
     sequence:
-    - service: mqtt.publish
-      data_template:
+    - action: mqtt.publish
+      data:
         topic: !input set_topic
         payload: "{\n  \"arm_mode\": \n  {\n    \"mode\": \"arm_all_zones\"\n  }\n}"
+
   - conditions:
     - condition: trigger
       id: to_state_arming
     sequence:
-    - service: mqtt.publish
-      data_template:
+    - action: mqtt.publish
+      data:
         topic: !input set_topic
         payload: "{\n  \"arm_mode\": \n  {\n    \"mode\": \"exit_delay\"\n  }\n}"
+
   - conditions:
     - condition: trigger
       id: to_state_pending
     sequence:
-    - service: mqtt.publish
-      data_template:
+    - action: mqtt.publish
+      data:
         topic: !input set_topic
         payload: "{\n  \"arm_mode\": \n  {\n    \"mode\": \"entry_delay\"\n  }\n}"
+
   - conditions:
     - condition: trigger
       id: to_state_triggered
     sequence:
-    - service: mqtt.publish
-      data_template:
+    - action: mqtt.publish
+      data:
         topic: !input set_topic
         payload: "{\n  \"arm_mode\": \n  {\n    \"mode\": \"in_alarm\"\n  }\n}"
+
   - conditions:
     - condition: trigger
       id: keypad_command
+    - condition: template
+      value_template: '{{ trigger.payload_json is defined and trigger.payload_json.action is defined }}'
     sequence:
     - choose:
       - conditions:
         - condition: template
-          value_template: '{{ trigger.payload_json.action == "disarm"  }}'
+          value_template: '{{ trigger.payload_json.action == "disarm" }}'
         sequence:
-        - service: alarmo.disarm
+        - action: alarmo.disarm
           data:
             entity_id: !input entity
-            code: '{{ trigger.payload_json.action_code }}'
-            context_id: '{{ trigger.payload_json.action_transaction }}'
+            code: '{{ trigger.payload_json.action_code | default("") }}'
+            context_id: '{{ trigger.payload_json.action_transaction | default(none) }}'
+
       - conditions:
         - condition: template
-          value_template: '{{ trigger.payload_json.action == "arm_all_zones"  }}'
+          value_template: '{{ trigger.payload_json.action == "arm_all_zones" }}'
         sequence:
-        - &disarm_before_arm
-          if:
+        - if:
           - condition: template
-            value_template: '{{ states[alarmo_entity_id].state in ["arming", "pending", "triggered"] }}'
+            value_template: '{{ states(alarmo_entity_id) in ["arming", "pending", "triggered"] }}'
           then:
-          - service: alarmo.disarm
+          - action: alarmo.disarm
             data:
               entity_id: !input entity
-              code: '{{ trigger.payload_json.action_code }}'
-              context_id: '{{ trigger.payload_json.action_transaction }}'
-        - service: alarmo.arm
+              code: '{{ trigger.payload_json.action_code | default("") }}'
+              context_id: '{{ trigger.payload_json.action_transaction | default(none) }}'
+        - action: alarmo.arm
           data:
             entity_id: !input entity
             mode: away
-            code: '{{ trigger.payload_json.action_code }}'
-            context_id: '{{ trigger.payload_json.action_transaction }}'
+            code: '{{ trigger.payload_json.action_code | default("") }}'
+            context_id: '{{ trigger.payload_json.action_transaction | default(none) }}'
+
       - conditions:
         - condition: template
-          value_template: '{{ trigger.payload_json.action == "arm_day_zones"  }}'
+          value_template: '{{ trigger.payload_json.action == "arm_day_zones" }}'
         sequence:
-        - *disarm_before_arm
-        - service: alarmo.arm
+        - if:
+          - condition: template
+            value_template: '{{ states(alarmo_entity_id) in ["arming", "pending", "triggered"] }}'
+          then:
+          - action: alarmo.disarm
+            data:
+              entity_id: !input entity
+              code: '{{ trigger.payload_json.action_code | default("") }}'
+              context_id: '{{ trigger.payload_json.action_transaction | default(none) }}'
+        - action: alarmo.arm
           data:
             entity_id: !input entity
             mode: home
-            code: '{{ trigger.payload_json.action_code }}'
-            context_id: '{{ trigger.payload_json.action_transaction }}'
+            code: '{{ trigger.payload_json.action_code | default("") }}'
+            context_id: '{{ trigger.payload_json.action_transaction | default(none) }}'
+
       - conditions:
         - condition: template
-          value_template: '{{ trigger.payload_json.action == "arm_night_zones"  }}'
+          value_template: '{{ trigger.payload_json.action == "arm_night_zones" }}'
         sequence:
-        - *disarm_before_arm
-        - service: alarmo.arm
+        - if:
+          - condition: template
+            value_template: '{{ states(alarmo_entity_id) in ["arming", "pending", "triggered"] }}'
+          then:
+          - action: alarmo.disarm
+            data:
+              entity_id: !input entity
+              code: '{{ trigger.payload_json.action_code | default("") }}'
+              context_id: '{{ trigger.payload_json.action_transaction | default(none) }}'
+        - action: alarmo.arm
           data:
             entity_id: !input entity
             mode: night
-            code: '{{ trigger.payload_json.action_code }}'
-            context_id: '{{ trigger.payload_json.action_transaction }}'
+            code: '{{ trigger.payload_json.action_code | default("") }}'
+            context_id: '{{ trigger.payload_json.action_transaction | default(none) }}'
+
   - conditions:
     - condition: trigger
       id: event_arm_failure
+    - condition: template
+      value_template: '{{ trigger.event.data.entity_id == alarmo_entity_id }}'
     sequence:
     - choose:
       - conditions:
         - condition: template
-          value_template: '{{ trigger.event.data.reason == ''invalid_code'' }}'
+          value_template: '{{ trigger.event.data.reason == "invalid_code" }}'
         sequence:
-        - service: mqtt.publish
-          data_template:
+        - action: mqtt.publish
+          data:
             topic: !input set_topic
-            payload: "{\n  \"arm_mode\": \n  {\n    \"transaction\": {{ trigger.event.data.context_id
-              }},\n    \"mode\": \"invalid_code\"\n  }\n}"
-        - alias: Send a notification to each device
-          repeat:
+            payload: >-
+              {
+                "arm_mode": {
+                  "transaction": {{ trigger.event.data.context_id | default(0) }},
+                  "mode": "invalid_code"
+                }
+              }
+        - repeat:
             for_each: !input notify_device
             sequence:
-            - service: notify.mobile_app_{{ device_attr(repeat.item, 'name')| slugify }}
+            - action: notify.send_message
+              target:
+                device_id: '{{ repeat.item }}'
               data:
                 title: !input notify_title
                 message: Invalid code
                 data:
                   sticky: 'true'
+
       - conditions:
         - condition: template
-          value_template: '{{ trigger.event.data.reason == ''open_sensors'' }}'
+          value_template: '{{ trigger.event.data.reason == "open_sensors" }}'
         sequence:
-        - service: mqtt.publish
-          data_template:
+        - action: mqtt.publish
+          data:
             topic: !input set_topic
-            payload: "{\n  \"arm_mode\": \n  {\n    \"transaction\": {{ trigger.event.data.context_id }},\n    \"mode\": \"not_ready\"\n  }\n}"
-        - alias: Send a notification to each device
-          repeat:
+            payload: >-
+              {
+                "arm_mode": {
+                  "transaction": {{ trigger.event.data.context_id | default(0) }},
+                  "mode": "not_ready"
+                }
+              }
+        - repeat:
             for_each: !input notify_device
             sequence:
-            - service: notify.mobile_app_{{ device_attr(repeat.item, 'name')| slugify }}
+            - action: notify.send_message
+              target:
+                device_id: '{{ repeat.item }}'
               data:
                 title: !input notify_title
-                message: |-
-                  Following sensors prevent from arming:
-                  {{
-                    (states[alarmo_entity_id].attributes.open_sensors)
-                    | default([])
-                    | list
-                    | map('state_attr', 'friendly_name')
-                    | map('lower')
-                    | list
-                    | join(", ")
-                    | safe
-                  }}
+                message: >-
+                  Following sensors prevent arming:
+                  {% set sensors = state_attr(alarmo_entity_id, 'open_sensors') %}
+                  {% if sensors is mapping %}
+                    {{ sensors.keys() | map('state_attr', 'friendly_name') | reject('none') | join(', ') }}
+                  {% elif sensors is iterable and sensors is not string %}
+                    {{ sensors | map('state_attr', 'friendly_name') | reject('none') | join(', ') }}
+                  {% else %}
+                    Unknown sensor
+                  {% endif %}
                 data:
                   sticky: 'true'
                   channel: "Alarmo Error"
                   importance: high
+
       - conditions:
         - condition: template
-          value_template: '{{ trigger.event.data.reason == ''not_allowed'' }}'
+          value_template: '{{ trigger.event.data.reason == "not_allowed" }}'
         - condition: template
-          value_template: '{{ trigger.event.data.command|lower == ''disarm'' }}'
+          value_template: '{{ (trigger.event.data.command | default("")) | lower == "disarm" }}'
         sequence:
-        - service: mqtt.publish
-          data_template:
+        - action: mqtt.publish
+          data:
             topic: !input set_topic
-            payload: "{\n  \"arm_mode\": \n  {\n    \"transaction\": {{ trigger.event.data.context_id }},\n    \"mode\": \"already_disarmed\"\n  }\n}"
-        - alias: Send a notification to each device
-          repeat:
+            payload: >-
+              {
+                "arm_mode": {
+                  "transaction": {{ trigger.event.data.context_id | default(0) }},
+                  "mode": "already_disarmed"
+                }
+              }
+        - repeat:
             for_each: !input notify_device
             sequence:
-            - service: notify.mobile_app_{{ device_attr(repeat.item, 'name')| slugify
-                }}
+            - action: notify.send_message
+              target:
+                device_id: '{{ repeat.item }}'
               data:
                 title: !input notify_title
                 message: Already disarmed
                 data:
                   sticky: 'true'
+
   - conditions:
     - condition: trigger
       id: event_command_success
+    - condition: template
+      value_template: '{{ trigger.event.data.entity_id == alarmo_entity_id }}'
     sequence:
     - choose:
       - conditions:
         - condition: template
-          value_template: '{{ trigger.event.data.action == ''arm'' }}'
+          value_template: '{{ trigger.event.data.action == "arm" }}'
         - condition: template
-          value_template: '{{ trigger.event.data.context_id != null }}'
+          value_template: '{{ trigger.event.data.context_id is defined and trigger.event.data.context_id != null }}'
         - condition: template
-          value_template: '{{ trigger.event.data.mode == ''away'' }}'
+          value_template: '{{ trigger.event.data.mode == "away" }}'
         sequence:
-        - service: mqtt.publish
-          data_template:
+        - action: mqtt.publish
+          data:
             topic: !input set_topic
-            payload: "{\n  \"arm_mode\": \n  {\n    \"transaction\": {{ trigger.event.data.context_id }},\n    \"mode\": \"arm_all_zones\"\n  }\n}"
+            payload: >-
+              {
+                "arm_mode": {
+                  "transaction": {{ trigger.event.data.context_id }},
+                  "mode": "arm_all_zones"
+                }
+              }
+
       - conditions:
         - condition: template
-          value_template: '{{ trigger.event.data.action == ''arm'' }}'
+          value_template: '{{ trigger.event.data.action == "arm" }}'
         - condition: template
-          value_template: '{{ trigger.event.data.context_id != null }}'
+          value_template: '{{ trigger.event.data.context_id is defined and trigger.event.data.context_id != null }}'
         - condition: template
-          value_template: '{{ trigger.event.data.mode == ''home'' }}'
+          value_template: '{{ trigger.event.data.mode == "home" }}'
         sequence:
-        - service: mqtt.publish
-          data_template:
+        - action: mqtt.publish
+          data:
             topic: !input set_topic
-            payload: "{\n  \"arm_mode\": \n  {\n    \"transaction\": {{ trigger.event.data.context_id }},\n    \"mode\": \"arm_day_zones\"\n  }\n}"
+            payload: >-
+              {
+                "arm_mode": {
+                  "transaction": {{ trigger.event.data.context_id }},
+                  "mode": "arm_day_zones"
+                }
+              }
+
       - conditions:
         - condition: template
-          value_template: '{{ trigger.event.data.action == ''arm'' }}'
+          value_template: '{{ trigger.event.data.action == "arm" }}'
         - condition: template
-          value_template: '{{ trigger.event.data.context_id != null }}'
+          value_template: '{{ trigger.event.data.context_id is defined and trigger.event.data.context_id != null }}'
         - condition: template
-          value_template: '{{ trigger.event.data.mode == ''night'' }}'
+          value_template: '{{ trigger.event.data.mode == "night" }}'
         sequence:
-        - service: mqtt.publish
-          data_template:
+        - action: mqtt.publish
+          data:
             topic: !input set_topic
-            payload: "{\n  \"arm_mode\": \n  {\n    \"transaction\": {{ trigger.event.data.context_id }},\n    \"mode\": \"arm_night_zones\"\n  }\n}"
+            payload: >-
+              {
+                "arm_mode": {
+                  "transaction": {{ trigger.event.data.context_id }},
+                  "mode": "arm_night_zones"
+                }
+              }
+
       - conditions:
         - condition: template
-          value_template: '{{ trigger.event.data.action == ''disarm'' }}'
+          value_template: '{{ trigger.event.data.action == "disarm" }}'
         - condition: template
-          value_template: '{{ trigger.event.data.context_id != null }}'
+          value_template: '{{ trigger.event.data.context_id is defined and trigger.event.data.context_id != null }}'
         sequence:
-        - service: mqtt.publish
-          data_template:
+        - action: mqtt.publish
+          data:
             topic: !input set_topic
-            payload: "{\n  \"arm_mode\": \n  {\n    \"transaction\": {{ trigger.event.data.context_id }},\n    \"mode\": \"disarm\"\n  }\n}"
+            payload: >-
+              {
+                "arm_mode": {
+                  "transaction": {{ trigger.event.data.context_id }},
+                  "mode": "disarm"
+                }
+              }
+
 mode: parallel
 max: 10
